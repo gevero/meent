@@ -62,9 +62,9 @@ class _BaseRCWA:
 
     @device.setter
     def device(self, device):
-        if device == 0:
+        if device in (0, 'cpu'):
             self._device = torch.device('cpu')
-        elif device == 1:
+        elif device in (1, 'gpu', 'cuda'):
             self._device = torch.device('cuda')
         elif type(device) is torch.device:
             self._device = device
@@ -245,9 +245,9 @@ class _BaseRCWA:
         if self.theta.real >= torch.tensor(torch.pi/2, dtype=torch.float32):
             # https://github.com/numpy/numpy/issues/27306
             sin_theta = torch.sin(
-                torch.nextafter(torch.float32(torch.pi / 2), torch.float32(0)) + self.theta.imag * np.complex64(1j))
+                torch.nextafter(torch.float32(torch.pi / 2), torch.float32(0)) + self.theta.imag * 1j)
         else:
-            sin_theta = np.sin(self.theta)
+            sin_theta = torch.sin(self.theta)
 
         if self.phi is None:
             phi = torch.tensor(0, device=self.device, dtype=self.type_complex)

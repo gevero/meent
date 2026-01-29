@@ -29,7 +29,7 @@ class Compress(torch.autograd.Function):
 
 
 class ModelingTorch:
-    def __init__(self, period=None, *args, **kwargs):
+    def __init__(self, period=None, device='cpu', type_complex=torch.complex128, *args, **kwargs):
 
         self.ucell = None
         self.ucell_vector = None
@@ -38,10 +38,40 @@ class ModelingTorch:
         self.mat_table = None
         self.ucell_info_list = None
         self.period = period
-        # self.type_complex = torch.complex128
-        # self.type_float = torch.float64
+        self._device = device
+        self._type_complex = type_complex
 
         self.film_layer = None
+
+    @property
+    def device(self):
+        return self._device
+
+    @device.setter
+    def device(self, device):
+        if device in (0, 'cpu'):
+            self._device = torch.device('cpu')
+        elif device in (1, 'gpu', 'cuda'):
+            self._device = torch.device('cuda')
+        elif type(device) is torch.device:
+            self._device = device
+        else:
+            raise ValueError
+
+    @property
+    def type_complex(self):
+        return self._type_complex
+
+    @type_complex.setter
+    def type_complex(self, type_complex):
+        self._type_complex = type_complex
+
+    @property
+    def type_float(self):
+        if self.type_complex is torch.complex128:
+            return torch.float64
+        else:
+            return torch.float32
 
     def film(self):
         return []
@@ -59,19 +89,19 @@ class ModelingTorch:
     def rectangle(self, cx, cy, lx, ly, n_index, angle=0, n_split_triangle=2, n_split_parallelogram=2, angle_margin=1E-5):
 
         if type(lx) in (int, float):
-            lx = torch.tensor(lx).reshape(1)
+            lx = torch.tensor(lx, device=self.device).reshape(1)
         elif type(lx) is torch.Tensor:
-            lx = lx.reshape(1)
+            lx = lx.reshape(1).to(self.device)
 
         if type(ly) in (int, float):
-            ly = torch.tensor(ly).reshape(1)
+            ly = torch.tensor(ly, device=self.device).reshape(1)
         elif type(ly) is torch.Tensor:
-            ly = ly.reshape(1)
+            ly = ly.reshape(1).to(self.device)
 
         if type(angle) in (int, float):
-            angle = torch.tensor(angle).reshape(1)
+            angle = torch.tensor(angle, device=self.device).reshape(1)
         elif type(angle) is torch.Tensor:
-            angle = angle.reshape(1)
+            angle = angle.reshape(1).to(self.device)
 
         lx = lx.type(self.type_float)
         ly = ly.type(self.type_float)
@@ -92,7 +122,7 @@ class ModelingTorch:
             pass
 
         # Yes rotation
-        rotate = torch.ones((2, 2), dtype=self.type_float)
+        rotate = torch.ones((2, 2), dtype=self.type_float, device=self.device)
         rotate[0, 0] = torch.cos(angle)
         rotate[0, 1] = -torch.sin(angle)
         rotate[1, 0] = torch.sin(angle)
@@ -103,10 +133,10 @@ class ModelingTorch:
         DL = rotate @ torch.vstack([-lx / 2, -ly / 2])
         LU = rotate @ torch.vstack([-lx / 2, ly / 2])
 
-        UR += torch.tensor([[cx], [cy]])
-        RD += torch.tensor([[cx], [cy]])
-        DL += torch.tensor([[cx], [cy]])
-        LU += torch.tensor([[cx], [cy]])
+        UR += torch.tensor([[cx], [cy]], device=self.device)
+        RD += torch.tensor([[cx], [cy]], device=self.device)
+        DL += torch.tensor([[cx], [cy]], device=self.device)
+        LU += torch.tensor([[cx], [cy]], device=self.device)
 
         if 0 <= angle < torch.pi / 2:
             angle_inside = (torch.pi / 2) - angle
@@ -176,25 +206,25 @@ class ModelingTorch:
             top3_cp = [top3[0] - length, top3[1]]
 
             # 1: Upper triangle
-            xxx1 = top1[0] - (top1[0] - top2[0]) / n_split_triangle * torch.arange(n_split_triangle+1).reshape((-1, 1))
-            yyy1 = top1[1] - (top1[1] - top2[1]) / n_split_parallelogram * torch.arange(n_split_triangle+1).reshape((-1, 1))
-            xxx_cp1 = xxx1 + length / n_split_triangle * torch.arange(n_split_triangle+1).reshape((-1, 1))
-            yyy_cp1 = yyy1 * torch.ones(n_split_triangle+1).reshape((-1, 1))
+            xxx1 = top1[0] - (top1[0] - top2[0]) / n_split_triangle * torch.arange(n_split_triangle+1, device=self.device).reshape((-1, 1))
+            yyy1 = top1[1] - (top1[1] - top2[1]) / n_split_parallelogram * torch.arange(n_split_triangle+1, device=self.device).reshape((-1, 1))
+            xxx_cp1 = xxx1 + length / n_split_triangle * torch.arange(n_split_triangle+1, device=self.device).reshape((-1, 1))
+            yyy_cp1 = yyy1 * torch.ones(n_split_triangle+1, device=self.device).reshape((-1, 1))
 
             # 2: Mid parallelogram
-            xxx2 = top2[0] + (top3_cp[0] - top2[0]) / n_split_triangle * torch.arange(n_split_parallelogram+1).reshape((-1, 1))
-            yyy2 = top2[1] - (top2[1] - top3_cp[1]) / n_split_parallelogram * torch.arange(n_split_parallelogram+1).reshape((-1, 1))
-            xxx_cp2 = (xxx2 + length) * torch.ones(n_split_parallelogram+1).reshape((-1, 1))
-            yyy_cp2 = yyy2 * torch.ones(n_split_parallelogram+1).reshape((-1, 1))
+            xxx2 = top2[0] + (top3_cp[0] - top2[0]) / n_split_triangle * torch.arange(n_split_parallelogram+1, device=self.device).reshape((-1, 1))
+            yyy2 = top2[1] - (top2[1] - top3_cp[1]) / n_split_parallelogram * torch.arange(n_split_parallelogram+1, device=self.device).reshape((-1, 1))
+            xxx_cp2 = (xxx2 + length) * torch.ones(n_split_parallelogram+1, device=self.device).reshape((-1, 1))
+            yyy_cp2 = yyy2 * torch.ones(n_split_parallelogram+1, device=self.device).reshape((-1, 1))
 
             # 3: Lower triangle
-            xxx3 = top3_cp[0] + (top4[0] - top3_cp[0]) / n_split_triangle * torch.arange(n_split_triangle + 1).reshape(
+            xxx3 = top3_cp[0] + (top4[0] - top3_cp[0]) / n_split_triangle * torch.arange(n_split_triangle + 1, device=self.device).reshape(
                 (-1, 1))
-            yyy3 = top3_cp[1] - (top3_cp[1] - top4[1]) / n_split_parallelogram * torch.arange(n_split_triangle + 1).reshape(
+            yyy3 = top3_cp[1] - (top3_cp[1] - top4[1]) / n_split_parallelogram * torch.arange(n_split_triangle + 1, device=self.device).reshape(
                 (-1, 1))
 
-            xxx_cp3 = xxx3 + length / n_split_triangle * torch.arange(n_split_triangle, -1, -1).reshape((-1, 1))
-            yyy_cp3 = yyy3 * torch.ones(n_split_triangle + 1).reshape((-1, 1))
+            xxx_cp3 = xxx3 + length / n_split_triangle * torch.arange(n_split_triangle, -1, -1, device=self.device).reshape((-1, 1))
+            yyy_cp3 = yyy3 * torch.ones(n_split_triangle + 1, device=self.device).reshape((-1, 1))
 
             xxx = torch.concat((xxx1, xxx2, xxx3))
             yyy = torch.concat((yyy1, yyy2, yyy3))
@@ -213,30 +243,30 @@ class ModelingTorch:
             top3_cp = [top3[0] + length, top3[1]]
 
             # 1: Top triangle
-            xxx1 = top1[0] + (top2[0] - top1[0]) / n_split_triangle * torch.arange(n_split_triangle + 1).reshape(
+            xxx1 = top1[0] + (top2[0] - top1[0]) / n_split_triangle * torch.arange(n_split_triangle + 1, device=self.device).reshape(
                 (-1, 1))
-            yyy1 = top1[1] - (top1[1] - top2[1]) / n_split_parallelogram * torch.arange(n_split_triangle + 1).reshape(
+            yyy1 = top1[1] - (top1[1] - top2[1]) / n_split_parallelogram * torch.arange(n_split_triangle + 1, device=self.device).reshape(
                 (-1, 1))
-            xxx_cp1 = xxx1 - length / n_split_triangle * torch.arange(n_split_triangle + 1).reshape((-1, 1))
-            yyy_cp1 = yyy1 * torch.ones(n_split_triangle + 1).reshape((-1, 1))
+            xxx_cp1 = xxx1 - length / n_split_triangle * torch.arange(n_split_triangle + 1, device=self.device).reshape((-1, 1))
+            yyy_cp1 = yyy1 * torch.ones(n_split_triangle + 1, device=self.device).reshape((-1, 1))
 
             # 2: Mid parallelogram
             xxx2 = top2[0] - (top2[0] - top3_cp[0]) / n_split_triangle * torch.arange(
-                n_split_parallelogram + 1).reshape((-1, 1))
+                n_split_parallelogram + 1, device=self.device).reshape((-1, 1))
             yyy2 = top2[1] - (top2[1] - top3_cp[1]) / n_split_parallelogram * torch.arange(
-                n_split_parallelogram + 1).reshape((-1, 1))
-            xxx_cp2 = xxx2 - length * torch.ones(n_split_parallelogram + 1).reshape((-1, 1))
-            yyy_cp2 = yyy2 * torch.ones(n_split_parallelogram + 1).reshape((-1, 1))
+                n_split_parallelogram + 1, device=self.device).reshape((-1, 1))
+            xxx_cp2 = xxx2 - length * torch.ones(n_split_parallelogram + 1, device=self.device).reshape((-1, 1))
+            yyy_cp2 = yyy2 * torch.ones(n_split_parallelogram + 1, device=self.device).reshape((-1, 1))
 
             # 3: Lower triangle
-            xxx3 = top3_cp[0] - (top3_cp[0] - top4[0]) / n_split_triangle * torch.arange(n_split_triangle + 1).reshape(
+            xxx3 = top3_cp[0] - (top3_cp[0] - top4[0]) / n_split_triangle * torch.arange(n_split_triangle + 1, device=self.device).reshape(
                 (-1, 1))
             yyy3 = top3_cp[1] - (top3_cp[1] - top4[1]) / n_split_parallelogram * torch.arange(
-                n_split_triangle + 1).reshape(
+                n_split_triangle + 1, device=self.device).reshape(
                 (-1, 1))
 
-            xxx_cp3 = xxx3 - length / n_split_triangle * torch.arange(n_split_triangle, -1, -1).reshape((-1, 1))
-            yyy_cp3 = yyy3 * torch.ones(n_split_triangle + 1).reshape((-1, 1))
+            xxx_cp3 = xxx3 - length / n_split_triangle * torch.arange(n_split_triangle, -1, -1, device=self.device).reshape((-1, 1))
+            yyy_cp3 = yyy3 * torch.ones(n_split_triangle + 1, device=self.device).reshape((-1, 1))
 
             xxx = torch.concat((xxx1, xxx2, xxx3))
             yyy = torch.concat((yyy1, yyy2, yyy3))
@@ -256,19 +286,19 @@ class ModelingTorch:
     def ellipse(self, cx, cy, lx, ly, n_index, angle=0, n_split_w=2, n_split_h=2, angle_margin=1E-5, debug=False):
 
         if type(lx) in (int, float):
-            lx = torch.tensor(lx).reshape(1)
+            lx = torch.tensor(lx, device=self.device).reshape(1)
         elif type(lx) is torch.Tensor:
-            lx = lx.reshape(1)
+            lx = lx.reshape(1).to(self.device)
 
         if type(ly) in (int, float):
-            ly = torch.tensor(ly).reshape(1)
+            ly = torch.tensor(ly, device=self.device).reshape(1)
         elif type(ly) is torch.Tensor:
-            ly = ly.reshape(1)
+            ly = ly.reshape(1).to(self.device)
 
         if type(angle) in (int, float):
-            angle = torch.tensor(angle).reshape(1)
+            angle = torch.tensor(angle, device=self.device).reshape(1)
         elif type(angle) is torch.Tensor:
-            angle = angle.reshape(1)
+            angle = angle.reshape(1).to(self.device)
 
         lx = lx.type(self.type_float)
         ly = ly.type(self.type_float)
@@ -276,17 +306,17 @@ class ModelingTorch:
 
         angle = angle % (2 * torch.pi)
 
-        points_x_origin = lx/2 * torch.cos(torch.linspace(torch.pi/2, 0, n_split_w))
-        points_y_origin = ly/2 * torch.sin(torch.linspace(-torch.pi/2, torch.pi/2, n_split_h))
+        points_x_origin = lx/2 * torch.cos(torch.linspace(torch.pi/2, 0, n_split_w, device=self.device))
+        points_y_origin = ly/2 * torch.sin(torch.linspace(-torch.pi/2, torch.pi/2, n_split_h, device=self.device))
 
-        points_x_origin_contour = lx/2 * torch.cos(torch.linspace(-torch.pi, torch.pi, n_split_w))[:-1]
-        points_y_origin_contour = ly/2 * torch.sin(torch.linspace(-torch.pi, torch.pi, n_split_h))[:-1]
+        points_x_origin_contour = lx/2 * torch.cos(torch.linspace(-torch.pi, torch.pi, n_split_w, device=self.device))[:-1]
+        points_y_origin_contour = ly/2 * torch.sin(torch.linspace(-torch.pi, torch.pi, n_split_h, device=self.device))[:-1]
         points_origin_contour = torch.vstack([points_x_origin_contour, points_y_origin_contour])
 
-        axis_x_origin = torch.vstack([points_x_origin, torch.ones(len(points_x_origin))])
-        axis_y_origin = torch.vstack([torch.ones(len(points_y_origin)), points_y_origin])
+        axis_x_origin = torch.vstack([points_x_origin, torch.ones(len(points_x_origin), device=self.device)])
+        axis_y_origin = torch.vstack([torch.ones(len(points_y_origin), device=self.device), points_y_origin])
 
-        rotate = torch.ones((2, 2), dtype=points_x_origin.dtype)
+        rotate = torch.ones((2, 2), dtype=points_x_origin.dtype, device=self.device)
         rotate[0, 0] = torch.cos(angle)
         rotate[0, 1] = -torch.sin(angle)
         rotate[1, 0] = torch.sin(angle)
@@ -333,7 +363,7 @@ class ModelingTorch:
             left_array.append(points_contour_rot[:, (y_highest_index+i+1) % points_contour_rot.shape[1]])
             right_array.append(points_contour_rot[:, (y_highest_index-i-1) % points_contour_rot.shape[1]])
 
-        arr = torch.zeros((2, len(right_array) + len(left_array), 1), dtype=points_contour_rot.dtype)
+        arr = torch.zeros((2, len(right_array) + len(left_array), 1), dtype=points_contour_rot.dtype, device=self.device)
 
         if left_y > right_y:
             arr[:, ::2] = torch.stack(right_array, dim=1)
@@ -463,10 +493,10 @@ class ModelingTorch:
                 index = bisect_left(col_list, bottom_right[1].real)
                 col_list.insert(index, bottom_right[1])
 
-        if not row_list or row_list[-1] != self.period[1]:
-            row_list.append(self.period[1].reshape(1).type(datatype))
-        if not col_list or col_list[-1] != self.period[0]:
-            col_list.append(self.period[0].reshape(1).type(datatype))
+        if not row_list or row_list[-1] != self.period[1].to(self.device):
+            row_list.append(self.period[1].reshape(1).to(device=self.device, dtype=datatype))
+        if not col_list or col_list[-1] != self.period[0].to(self.device):
+            col_list.append(self.period[0].reshape(1).to(device=self.device, dtype=datatype))
 
         if row_list and row_list[0] == 0:
             row_list = row_list[1:]
@@ -474,7 +504,7 @@ class ModelingTorch:
             col_list = col_list[1:]
 
         # ucell_layer = torch.ones((len(row_list), len(col_list)), dtype=datatype, requires_grad=True) * pmtvy_base
-        ucell_layer = torch.ones((len(row_list), len(col_list)), dtype=datatype) * pmtvy_base
+        ucell_layer = torch.ones((len(row_list), len(col_list)), dtype=datatype, device=self.device) * pmtvy_base
 
         for obj in obj_list:
             top_left, bottom_right, pmty = obj
@@ -500,7 +530,7 @@ class ModelingTorch:
 
     def draw(self, layer_info_list):
         ucell_info_list = []
-        self.film_layer = torch.zeros(len(layer_info_list))
+        self.film_layer = torch.zeros(len(layer_info_list), device=self.device)
 
         for i, layer_info in enumerate(layer_info_list):
             ucell_layer, x_list, y_list = self.vector_per_layer_numeric(layer_info)
@@ -510,7 +540,9 @@ class ModelingTorch:
         self.ucell_info_list = ucell_info_list
         return ucell_info_list
 
-    def put_refractive_index_in_ucell(self, ucell, mat_list, wl, device=torch.device('cpu'), type_complex=torch.complex128):
+    def put_refractive_index_in_ucell(self, ucell, mat_list, wl, device=None, type_complex=torch.complex128):
+        if device is None:
+            device = self.device
         res = torch.zeros(ucell.shape, device=device, dtype=type_complex)
         ucell_mask = torch.tensor(ucell, device=device, dtype=type_complex)
         for i_mat, material in enumerate(mat_list):
