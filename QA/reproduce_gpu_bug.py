@@ -43,7 +43,7 @@ def run():
 
     print(f"DE_RI sum: {de_ri.sum()}")
     print(f"DE_TI sum: {de_ti.sum()}")
-
+    print(f"Total sum: {de_ri.sum() + de_ti.sum()}")
     return
 
 
